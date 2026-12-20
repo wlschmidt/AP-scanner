@@ -22,7 +22,7 @@
 #include <TinyGPS++.h>
 
 TFT_eSPI tft = TFT_eSPI();
-
+TFT_eSPI_Button scanToggleButton;
 // Touchscreen pins
 #define XPT2046_IRQ 36   // T_IRQ
 #define XPT2046_MOSI 32  // T_DIN
@@ -48,6 +48,9 @@ HardwareSerial gpsSerial(2);
 // Touchscreen coordinates: (x, y) and pressure (z)
 int x, y, z;
 bool scanning = false;
+bool runScan = false;
+
+char pos[40];
 
 // Print Touchscreen info about X, Y and Pressure (Z) on the Serial Monitor
 void printTouchToSerial(int touchX, int touchY, int touchZ) {
@@ -85,24 +88,31 @@ void displayNetwork(int line, String text)
 {
   if (line == 0)
   {
-    tft.fillScreen(TFT_WHITE);
+    tft.fillRect(0,0,320,200,TFT_WHITE);
+    
     tft.setTextColor(TFT_BLACK, TFT_WHITE);
   }
-    tft.drawString(text,0,line*12);
+  tft.drawString(text,0,line*12);
 }
 
 void displayGpsInfo()
 {
+  tft.fillRect(0,12*19,320,12,TFT_WHITE);
+  tft.setTextColor(TFT_BLACK, TFT_WHITE);
   if (gps.location.isValid())
   {
     Serial.print("Lat: ");
     Serial.print(gps.location.lat(),6);
     Serial.print("Lng: ");
     Serial.print(gps.location.lng(),6);
+    memset(pos,0,sizeof(pos));
+    snprintf(pos,sizeof(pos),"Lat: %f Lng: %f", gps.location.lat(), gps.location.lng());
+    tft.drawString(pos, 10, 12*19);
   }
   else
   {
     Serial.print("Location: INVALID (Waiting for GPS fix)");
+    tft.drawString("No GPS",10,19*12);
   }
   Serial.print(" | Satellites: ");
   if (gps.satellites.isValid())
@@ -114,6 +124,14 @@ void displayGpsInfo()
     Serial.print("0");
   }
   Serial.println();
+}
+
+void drawStartStopButton()
+{
+  uint16_t fillColor = runScan ? TFT_RED : TFT_DARKGREEN;
+  const char* label = runScan ? "Stop scan" : "Start scan";
+  scanToggleButton.initButton(&tft, 200,200,100,30,TFT_WHITE, fillColor, TFT_WHITE, "", 1);
+  scanToggleButton.drawButton(false, (char *)label);
 }
 
 void setup() {
@@ -139,6 +157,7 @@ void setup() {
   
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
+  drawStartStopButton();
 }
 
 void loop() {
@@ -154,43 +173,56 @@ void loop() {
       displayGpsInfo();
     }
   }
-  if (!scanning)
+  if (runScan)
   {
-    Serial.println("Scanning for networks");
-    WiFi.scanNetworks(true);
-    scanning = true;
+    if (!scanning)
+    {
+      Serial.println("Scanning for networks");
+      WiFi.scanNetworks(true);
+      scanning = true;
+    }
+    int wifiScanStatus = WiFi.scanComplete();
+    if ((scanning) && wifiScanStatus >= 0)
+    {
+      if (wifiScanStatus == 0)
+      {
+	      Serial.println("No networks found");
+      }
+      else
+      {
+	      Serial.print(wifiScanStatus);
+	      Serial.println(" networks found");
+	      for (int i=0;i<wifiScanStatus;i++)
+	      {
+          String secure = "";
+          if (WiFi.encryptionType(i) == WIFI_AUTH_OPEN)
+          {
+            secure = "(OPEN)";
+          }
+          else
+          {
+            secure = "(Secure)";
+          }
+          sprintf(buffer,"%d : %s - %lddb - %s", i+1, WiFi.SSID(i).c_str(), WiFi.RSSI(i), secure.c_str());
+          String data = buffer;
+          Serial.println(data);
+          displayNetwork(i,data);
+	      }
+      }
+      scanning = false;
+      WiFi.scanDelete();
+    }
   }
-  int wifiScanStatus = WiFi.scanComplete();
-  if ((scanning) && wifiScanStatus >= 0)
+  if (touchscreen.touched())
   {
-    if (wifiScanStatus == 0)
+    TS_Point p = touchscreen.getPoint();
+    int touchX = map(p.x, 200, 3800, 0, 319);
+    int touchY = map(p.y, 200, 3800, 0, 239);
+    if (scanToggleButton.contains(touchX, touchY))
     {
-	    Serial.println("No networks found");
+      runScan = !runScan;
     }
-    else
-    {
-	    Serial.print(wifiScanStatus);
-	    Serial.println(" networks found");
-	    for (int i=0;i<wifiScanStatus;i++)
-	    {
-        String secure = "";
-        if (WiFi.encryptionType(i) == WIFI_AUTH_OPEN)
-        {
-          secure = "(OPEN)";
-        }
-        else
-        {
-          secure = "(Secure)";
-        }
-        sprintf(buffer,"%d : %s - %lddb - %s", i+1, WiFi.SSID(i).c_str(), WiFi.RSSI(i), secure.c_str());
-        String data = buffer;
-        Serial.println(data);
-        displayNetwork(i,data);
-	    }
-    }
-    scanning = false;
-    WiFi.scanDelete();
   }
-
+  drawStartStopButton();
 }
 
