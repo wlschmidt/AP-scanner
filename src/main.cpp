@@ -129,6 +129,10 @@ void displayGpsInfo()
 void drawStartStopButton()
 {
   uint16_t fillColor = runScan ? TFT_RED : TFT_DARKGREEN;
+  if(scanning && !runScan)
+  {
+    fillColor = TFT_YELLOW;
+  }
   const char* label = runScan ? "Stop scan" : "Start scan";
   scanToggleButton.initButton(&tft, 200,200,100,30,TFT_WHITE, fillColor, TFT_WHITE, "", 1);
   scanToggleButton.drawButton(false, (char *)label);
@@ -173,7 +177,7 @@ void loop() {
       displayGpsInfo();
     }
   }
-  if (runScan)
+  if (runScan || scanning)
   {
     if (!scanning)
     {
