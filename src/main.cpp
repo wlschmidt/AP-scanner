@@ -52,6 +52,21 @@ bool runScan = false;
 
 char pos[40];
 
+String encryptionTypeToString(wifi_auth_mode_t encryptionType) {
+  switch (encryptionType) {
+    case WIFI_AUTH_OPEN:            return "Open";
+    case WIFI_AUTH_WEP:             return "WEP";
+    case WIFI_AUTH_WPA_PSK:         return "WPA";
+    case WIFI_AUTH_WPA2_PSK:        return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK:    return "WPA+WPA2";
+    case WIFI_AUTH_WPA2_ENTERPRISE: return "WPA2-EAP";
+    case WIFI_AUTH_WPA3_PSK:        return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK:   return "WPA2+WPA3";
+    case WIFI_AUTH_WAPI_PSK:        return "WAPI";
+    default:                        return "Unknown";
+  }
+}
+
 // Print Touchscreen info about X, Y and Pressure (Z) on the Serial Monitor
 void printTouchToSerial(int touchX, int touchY, int touchZ) {
   Serial.print("X = ");
@@ -167,7 +182,7 @@ void setup() {
 void loop() {
   char buffer[128];
   memset(&buffer,0, sizeof(buffer));
-  delay(1000);
+  delay(100);
   Serial.print("Loop iteration starting.  Wifi scan currently running: ");
   Serial.println(scanning);
   while (gpsSerial.available()>10)
@@ -196,6 +211,7 @@ void loop() {
       {
 	      Serial.print(wifiScanStatus);
 	      Serial.println(" networks found");
+        
 	      for (int i=0;i<wifiScanStatus;i++)
 	      {
           String secure = "";
@@ -205,8 +221,9 @@ void loop() {
           }
           else
           {
-            secure = "(Secure)";
+            secure = "(Secure): ";
           }
+          secure += encryptionTypeToString(WiFi.encryptionType(i));
           sprintf(buffer,"%d : %s - %lddb - %s", i+1, WiFi.SSID(i).c_str(), WiFi.RSSI(i), secure.c_str());
           String data = buffer;
           Serial.println(data);
