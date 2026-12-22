@@ -18,8 +18,13 @@
 
 // Install the "XPT2046_Touchscreen" library by Paul Stoffregen to use the Touchscreen - https://github.com/PaulStoffregen/XPT2046_Touchscreen
 // Note: this library doesn't require further configuration
-#include <XPT2046_Touchscreen.h>
+//#include <XPT2046_Touchscreen.h>
+#include <XPT2046_Bitbang.h>
 #include <TinyGPS++.h>
+
+#include <FS.h>
+#include <SD.h>
+
 
 TFT_eSPI tft = TFT_eSPI();
 TFT_eSPI_Button scanToggleButton;
@@ -32,11 +37,17 @@ TFT_eSPI_Button scanToggleButton;
 
 SPIClass touchscreenSPI = SPIClass(VSPI);
 
-XPT2046_Touchscreen touchscreen(XPT2046_CS, XPT2046_IRQ);
-
+//XPT2046_Touchscreen touchscreen(XPT2046_CS, XPT2046_IRQ);
+XPT2046_Bitbang touchscreen(XPT2046_MOSI,XPT2046_MISO,XPT2046_CLK,XPT2046_CS);
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
 #define FONT_SIZE 2
+#define SD_CS 5
+#define SD_MOSI 23
+#define SD_SCK 18
+#define SD_MISO 19
+
+SPIClass sdSPI(VSPI);
 
 static const int GPSRxPin = 35;
 static const int GPSTxPin = -1;
@@ -159,11 +170,9 @@ void setup() {
   Serial.println("GPS Serial port initialized...");
 
   // Start the SPI for the touchscreen and init the touchscreen
-  touchscreenSPI.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
-  touchscreen.begin(touchscreenSPI);
+  //touchscreenSPI.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
   // Set the Touchscreen rotation in landscape mode
   // Note: in some displays, the touchscreen might be upside down, so you might need to set the rotation to 3: touchscreen.setRotation(3);
-  touchscreen.setRotation(1);
 
   // Start the tft display
   tft.init();
@@ -173,25 +182,53 @@ void setup() {
   // Clear the screen before writing to it
   tft.fillScreen(TFT_WHITE);
   tft.setTextColor(TFT_BLACK, TFT_WHITE);
-  
+  touchscreen.begin();
+  touchscreen.setCalibration(200,3900,200,3900);
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   drawStartStopButton();
+
+  if (!SD.begin(SD_CS, sdSPI))
+  {
+    Serial.println("Failed to initialize SD card");
+    return;
+  }
+  else
+  {
+    Serial.println("SD card initialized");
+  }
+  
+  File root = SD.open("/data");
+  if (!root || !root.isDirectory())
+  {
+    SD.mkdir("/data");
+  }
+  if (!SD.exists("/data/APs.csv"))
+  {
+    File file = SD.open("/data/APs.csv", FILE_WRITE);
+    if (!file)
+    {
+      Serial.println("Failed to create AP log.");
+    }
+    else
+    {
+      file.println("lat, lng, SSID, BSSID, RSSI, Channel, Encryption");
+      file.close();
+    }
+  }
 }
 
 void loop() {
   char buffer[128];
   memset(&buffer,0, sizeof(buffer));
-  delay(100);
+  delay(1000);
   Serial.print("Loop iteration starting.  Wifi scan currently running: ");
   Serial.println(scanning);
   while (gpsSerial.available()>10)
   {
-    if (gps.encode(gpsSerial.read()))
-    {
-      displayGpsInfo();
-    }
+    gps.encode(gpsSerial.read());
   }
+  displayGpsInfo();
   if (runScan || scanning)
   {
     if (!scanning)
@@ -211,7 +248,8 @@ void loop() {
       {
 	      Serial.print(wifiScanStatus);
 	      Serial.println(" networks found");
-        
+        File file = SD.open("/data/APs.csv", FILE_APPEND);
+
 	      for (int i=0;i<wifiScanStatus;i++)
 	      {
           String secure = "";
@@ -228,18 +266,38 @@ void loop() {
           String data = buffer;
           Serial.println(data);
           displayNetwork(i,data);
+          if (file && gps.location.isValid())
+          {
+            file.print(gps.location.lat(),6);
+            file.print(",");
+            file.print(gps.location.lng(),6);
+            file.print(",");
+            file.print(WiFi.SSID(i).c_str());
+            file.print(",");
+            file.print(WiFi.BSSIDstr(i));
+            file.print(",");
+            file.print(WiFi.RSSI(i));
+            file.print(",");
+            file.print(WiFi.channel(i));
+            file.print(",");
+            file.print(encryptionTypeToString(WiFi.encryptionType(i)));
+            file.println();
+          }
 	      }
+        if(file)
+        {
+          file.close();
+        }
       }
       scanning = false;
       WiFi.scanDelete();
     }
   }
-  if (touchscreen.touched())
+  TouchPoint p = touchscreen.getTouch();
+  if (p.zRaw > 0)
   {
-    TS_Point p = touchscreen.getPoint();
-    int touchX = map(p.x, 200, 3800, 0, 319);
-    int touchY = map(p.y, 200, 3800, 0, 239);
-    if (scanToggleButton.contains(touchX, touchY))
+    printTouchToSerial(p.x, p.y, p.zRaw);
+    if (scanToggleButton.contains(p.x, p.y))
     {
       runScan = !runScan;
     }
